@@ -3,3 +3,5 @@ __pycache__/
 .venv/
 library/
 output/
+.DS_Store
+.claude/settings.local.json

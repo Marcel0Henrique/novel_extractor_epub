@@ -3,3 +3,4 @@ beautifulsoup4>=4.12
 lxml>=5.0
 EbookLib>=0.18
 cloudscraper>=1.2.71
+deep-translator>=1.11
