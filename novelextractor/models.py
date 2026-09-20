@@ -23,3 +23,14 @@ class Chapter:
     url: str
     paragraphs: list[str]
     next_url: Optional[str]
+
+
+@dataclass
+class ChapterListEntry:
+    """One entry of BaseExtractor.fetch_chapter_manifest's result: a richer
+    alternative to fetch_chapter_list for sites that can also report, up
+    front, which volume/book a chapter belongs to and whether it's locked."""
+
+    url: str
+    volume_title: Optional[str] = None
+    locked: bool = False

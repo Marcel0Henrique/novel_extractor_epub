@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import Optional
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
-from ..http_client import get_with_retry, make_session
+from ..http_client import EmptyChapterError, get_with_retry, make_session
 from ..models import Chapter, NovelInfo
 from .base import BaseExtractor
 
@@ -91,31 +92,58 @@ class NovelFireExtractor(BaseExtractor):
         )
 
     def fetch_chapter(self, url: str, number: int) -> Chapter:
-        response = get_with_retry(self.session, url)
-        soup = BeautifulSoup(response.text, "lxml")
+        # A page can come back as HTTP 200 and still not be the chapter (block
+        # page not caught by the marker list, or a truncated response). Never
+        # accept a chapter without content: refetch a few times, then fail loud
+        # so the job records it as pending instead of saving an empty chapter.
+        for attempt in range(3):
+            if attempt:
+                time.sleep(3 * attempt)
 
-        title_tag = soup.select_one(".titles .chapter-title")
-        title = title_tag.get_text(strip=True) if title_tag else f"Chapter {number}"
+            response = get_with_retry(self.session, url)
+            soup = BeautifulSoup(response.text, "lxml")
 
-        content_div = soup.select_one("#content")
-        paragraphs: list[str] = []
-        if content_div:
-            for tag in content_div.find_all(["p", "h3", "h4"], recursive=False):
-                text = tag.get_text(strip=True)
+            content_div = soup.select_one("#content")
+            title_tag = soup.select_one(".titles .chapter-title")
+            if content_div is None or title_tag is None:
+                # Not a chapter page at all (block page that slipped past the
+                # marker list, truncated response, ...) — refetch.
+                continue
+
+            paragraphs: list[str] = []
+            tags = content_div.find_all(["p", "h3", "h4"], recursive=False)
+            if not tags:
+                # Some chapters wrap the text in nested divs.
+                tags = content_div.find_all(["p", "h3", "h4"])
+            for tag in tags:
+                text = tag.get_text(" ", strip=True)
                 if text:
                     paragraphs.append(text)
+            if not tags and content_div.get_text(strip=True):
+                paragraphs = [
+                    line.strip() for line in content_div.get_text("\n").splitlines() if line.strip()
+                ]
+            if not paragraphs:
+                # A real chapter page whose body is genuinely empty on the site
+                # (author placeholders like "Not A Chapter"). Keep a note instead
+                # of an empty body so it isn't flagged as broken forever.
+                paragraphs = ["(This chapter has no text content on the source site.)"]
 
-        next_url: Optional[str] = None
-        next_tag = soup.select_one("a.nextchap")
-        if next_tag and "isDisabled" not in (next_tag.get("class") or []):
-            href = next_tag.get("href")
-            if href and href != "javascript:;":
-                next_url = urljoin(BASE_URL, href)
+            title = title_tag.get_text(strip=True) or f"Chapter {number}"
 
-        return Chapter(
-            number=number,
-            title=title,
-            url=url,
-            paragraphs=paragraphs,
-            next_url=next_url,
-        )
+            next_url: Optional[str] = None
+            next_tag = soup.select_one("a.nextchap")
+            if next_tag and "isDisabled" not in (next_tag.get("class") or []):
+                href = next_tag.get("href")
+                if href and href != "javascript:;":
+                    next_url = urljoin(BASE_URL, href)
+
+            return Chapter(
+                number=number,
+                title=title,
+                url=url,
+                paragraphs=paragraphs,
+                next_url=next_url,
+            )
+
+        raise EmptyChapterError(f"Capítulo {number} veio sem conteúdo mesmo após novas tentativas: {url}")

@@ -3,10 +3,16 @@ from __future__ import annotations
 from typing import Optional
 
 from .base import BaseExtractor
+from .fanfiction import FanFictionExtractor
 from .novelfire import NovelFireExtractor
+from .royalroad import RoyalRoadExtractor
+from .webnovel import WebnovelExtractor
 
 EXTRACTORS: list[type[BaseExtractor]] = [
     NovelFireExtractor,
+    WebnovelExtractor,
+    RoyalRoadExtractor,
+    FanFictionExtractor,
 ]
 
 

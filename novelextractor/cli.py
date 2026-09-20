@@ -50,7 +50,8 @@ def ask_chapter_selection(total_chapters: int) -> str:
     while True:
         raw = ask(
             f"Quais capítulos deseja baixar (1-{total_chapters})?\n"
-            "  Exemplos: '50' | '10-100' | '1,5,20-30' | 'todos'\n> "
+            "  Deixe em branco (Enter) para baixar todos, ou informe um "
+            "intervalo — ex: '50' | '10-100' | '1,5,20-30'\n> "
         )
         try:
             parse_chapter_selection(raw, total_chapters)

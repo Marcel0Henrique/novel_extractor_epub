@@ -44,10 +44,10 @@ def chapter_path(slug: str, number: int, lang: Optional[str] = None) -> Path:
     return novel_dir(slug) / "chapters" / f"chapter_{number:05d}{_lang_suffix(lang)}.json"
 
 
-def output_epub_path(slug: str, lang: Optional[str] = None) -> Path:
+def output_epub_path(slug: str, lang: Optional[str] = None, file_suffix: str = "") -> Path:
     output_dir = LIBRARY_ROOT.parent / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
-    return output_dir / f"{slug}{_lang_suffix(lang)}.epub"
+    return output_dir / f"{slug}{file_suffix}{_lang_suffix(lang)}.epub"
 
 
 def save_meta(novel_info: NovelInfo, lang: Optional[str] = None) -> None:
@@ -102,6 +102,67 @@ def load_all_chapters(slug: str, lang: Optional[str] = None) -> list[Chapter]:
         chapters.append(Chapter(**data))
     chapters.sort(key=lambda c: c.number)
     return chapters
+
+
+def chapter_urls_path(slug: str) -> Path:
+    return novel_dir(slug) / "chapter_urls.json"
+
+
+def save_chapter_urls(slug: str, urls: dict[int, str]) -> None:
+    """Persist the number->URL map produced by fetch_chapter_list so a resumed
+    job doesn't need to refetch the site's catalog."""
+    with open(chapter_urls_path(slug), "w", encoding="utf-8") as f:
+        json.dump({str(number): url for number, url in urls.items()}, f, ensure_ascii=False, indent=2)
+
+
+def load_chapter_urls(slug: str) -> Optional[dict[int, str]]:
+    path = chapter_urls_path(slug)
+    if not path.exists():
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        return {int(number): url for number, url in json.load(f).items()}
+
+
+def chapter_volumes_path(slug: str) -> Path:
+    return novel_dir(slug) / "chapter_volumes.json"
+
+
+def save_chapter_volumes(slug: str, volumes: dict[int, str]) -> None:
+    """Persist the number->volume-title map (only for chapters that belong to
+    a volume/book) produced by fetch_chapter_manifest, so a resumed job knows
+    how to split the EPUB by volume without refetching the site's catalog."""
+    with open(chapter_volumes_path(slug), "w", encoding="utf-8") as f:
+        json.dump({str(number): title for number, title in volumes.items()}, f, ensure_ascii=False, indent=2)
+
+
+def load_chapter_volumes(slug: str) -> Optional[dict[int, str]]:
+    path = chapter_volumes_path(slug)
+    if not path.exists():
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return {int(number): title for number, title in data.items()} if data else None
+
+
+def chapter_locked_path(slug: str) -> Path:
+    return novel_dir(slug) / "chapter_locked.json"
+
+
+def save_chapter_locked(slug: str, numbers: set[int]) -> None:
+    """Persist chapter numbers known (from the site's own listing metadata) to
+    be locked/paywalled, so a resumed job can skip them without re-requesting
+    each one to find out."""
+    with open(chapter_locked_path(slug), "w", encoding="utf-8") as f:
+        json.dump(sorted(numbers), f)
+
+
+def load_chapter_locked(slug: str) -> Optional[set[int]]:
+    path = chapter_locked_path(slug)
+    if not path.exists():
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return set(data) if data else None
 
 
 def save_progress(slug: str, progress: dict) -> None:

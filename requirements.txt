@@ -4,3 +4,4 @@ lxml>=5.0
 EbookLib>=0.18
 cloudscraper>=1.2.71
 deep-translator>=1.11
+customtkinter>=5.2

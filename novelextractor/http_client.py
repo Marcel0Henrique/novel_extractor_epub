@@ -26,9 +26,40 @@ DEFAULT_HEADERS = {
 # "this resource doesn't exist" — worth a longer, more patient backoff.
 _BLOCKED_STATUS_CODES = {403, 429, 503}
 
+# Snippets that identify an anti-bot/challenge page served with HTTP 200. Parsing
+# one of these as if it were the real page yields a chapter with no content, so
+# they must be treated as a block (retry with backoff), not as a success.
+_BLOCK_PAGE_MARKERS = (
+    "just a moment",
+    "checking your browser",
+    "cf-browser-verification",
+    "cf-challenge",
+    "attention required! | cloudflare",
+    "verifying you are human",
+    "enable javascript and cookies to continue",
+    "ddos protection by",
+)
+
+
+def looks_like_block_page(html: str) -> bool:
+    sample = html[:4000].lower()
+    return any(marker in sample for marker in _BLOCK_PAGE_MARKERS)
+
 
 class ChapterNotFound(Exception):
     """Raised when the server confirms a chapter/page does not exist (HTTP 404)."""
+
+
+class EmptyChapterError(Exception):
+    """Raised when a chapter page was fetched with HTTP 200 but no readable
+    content could be parsed from it (disguised block page or site layout
+    change). Retryable — the same URL usually works on a later attempt."""
+
+
+class ChapterLocked(Exception):
+    """Raised when the site confirms the chapter exists but its content is
+    paywalled/locked (e.g. Webnovel premium chapters). Not retryable — the
+    job records it with a placeholder page instead of failing the novel."""
 
 
 def make_session() -> requests.Session:
@@ -53,8 +84,8 @@ def get_with_retry(
     url: str,
     max_attempts: int = 5,
     timeout: int = 20,
-    min_delay: float = 0.4,
-    max_delay: float = 1.1,
+    min_delay: float = 0.2,
+    max_delay: float = 0.6,
 ) -> requests.Response:
     """GET a URL with retries, politeness delay and jitter.
 
@@ -92,6 +123,16 @@ def get_with_retry(
             last_error = exc
             if attempt < max_attempts:
                 time.sleep(2 ** attempt)
+            continue
+
+        content_type = response.headers.get("Content-Type", "")
+        if "html" in content_type and looks_like_block_page(response.text):
+            last_error = requests.HTTPError(
+                f"Página de bloqueio/desafio anti-bot recebida em {url}",
+                response=response,
+            )
+            if attempt < max_attempts:
+                time.sleep(5 * attempt)
             continue
 
         return response
